@@ -5,6 +5,8 @@
     powershell -ExecutionPolicy Bypass -File "...\pipeline\convert.ps1" "D:\TV\episode.mkv"
     powershell -ExecutionPolicy Bypass -File "...\convert.ps1" "D:\TV\Season 2"            # every .mkv in the folder
     powershell -ExecutionPolicy Bypass -File "...\convert.ps1" "D:\TV\episode.mkv" -Test   # 10 second test clip at 15:00
+    ... -Encoder auto                      # GPU encoder (NVIDIA / Intel / AMD / Apple) if there is one, else libx265
+    ... -Model "C:\models\4x-Foo.pth"      # any upscaling model spandrel can load, instead of realesr-general
 
   Output goes to an "Upscaled" folder next to the pipeline folder (or -OutDir), named <original>.AI-Upscale.mkv.
   The black bars are detected per file. The original is never modified.
@@ -13,6 +15,8 @@ param(
   [Parameter(Mandatory, Position = 0)] [string] $In,
   [string] $OutDir = (Join-Path (Split-Path $PSScriptRoot) "Upscaled"),
   [int] $Crf = 20,
+  [ValidateSet("auto", "auto-av1", "libx265", "libsvtav1", "hevc_nvenc", "av1_nvenc", "hevc_qsv", "av1_qsv", "hevc_amf", "av1_amf", "hevc_videotoolbox")] [string] $Encoder = "libx265",
+  [string] $Model = "",
   [double] $Grain = 1,
   [switch] $Test
 )
@@ -50,7 +54,8 @@ function Convert-One([string] $src) {
   Write-Host "[2/3] Upscaling and encoding..."
 
   $extra = if ($Test) { @("--ss", "900", "--t", "10") } else { @() }
-  & $Py "$Here\esrgan_upscale.py" $src $tmp --vf $vf --mux $src --encoder libx265 --crf $Crf `
+  if ($Model) { $extra += @("--model", (Resolve-Path $Model).Path) }
+  & $Py "$Here\esrgan_upscale.py" $src $tmp --vf $vf --mux $src --encoder $Encoder --crf $Crf `
     --denoise 0 --blend 0.25 --grain $Grain --x265 "no-sao=1:aq-strength=1.3:psy-rdoq=2:deblock=-2,-2" `
     --models $Here @extra
   if ($LASTEXITCODE) { throw "upscale failed on $src" }
