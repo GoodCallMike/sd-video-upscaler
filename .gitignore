@@ -1,0 +1,18 @@
+# Videos (never commit)
+*.mkv
+*.mp4
+*.m4v
+*.mov
+*.avi
+*.ts
+*.m2ts
+*.vob
+*.webm
+*.wmv
+*.tmp.mkv
+
+# Model weights: download links are in esrgan_upscale.py
+*.pth
+
+# Run logs
+*.log
