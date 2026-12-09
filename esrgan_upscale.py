@@ -8,7 +8,7 @@ blended with its "wdn" (weak-denoise) twin so you can dial how much noise and
 compression mush gets scrubbed:  --denoise 0 = keep grain, 1 = scrub hard.
 
 Decodes the source with ffmpeg (optionally cropping/resizing it back to native SD
-with --vf), upscales 4x, downsizes to --height (default 1080) on the GPU, and pipes
+with --vf), upscales 4x, resizes to --height (default 1080; 720, 1440, 2160 for 4K) on the GPU, and pipes
 straight into the final encoder, copying audio and subtitles. One pass, no temp files.
 
   pip install torch numpy   (RTX 50xx: needs a CUDA 12.8+ build, see README)
@@ -167,7 +167,7 @@ def main():
     ap.add_argument("input")
     ap.add_argument("output")
     ap.add_argument("--denoise", type=float, default=0.5, help="0 keeps grain/noise, 1 removes the most")
-    ap.add_argument("--height", type=int, default=1080, help="output height after the 4x model (width keeps aspect)")
+    ap.add_argument("--height", type=int, default=1080, help="output height, e.g. 720, 1080, 1440 or 2160 for 4K (width keeps aspect)")
     ap.add_argument("--models", default=os.path.dirname(os.path.abspath(__file__)),
                     help="folder holding the two realesr-general .pth files (default model)")
     ap.add_argument("--model", default=None,
@@ -222,6 +222,9 @@ def main():
     total = args.frames or max(1, round(dur * num / den))
     ow = round(w * args.height / h / 2) * 2
     oh = args.height
+    if oh > h * scale:
+        print(f"note: {oh} lines is more than this {scale}x model makes from {h} lines ({h * scale}); "
+              f"the rest is a plain bicubic resize", file=sys.stderr)
     print(f"{w}x{h} -> {scale}x -> {ow}x{oh} on {args.device}, {label}, encoder {args.encoder}",
           file=sys.stderr)
 
