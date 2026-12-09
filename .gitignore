@@ -16,3 +16,6 @@
 
 # Run logs
 *.log
+
+# Python
+__pycache__/
