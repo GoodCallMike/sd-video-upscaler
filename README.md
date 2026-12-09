@@ -8,6 +8,8 @@ Everything happens in one pass through ffmpeg pipes, with no temporary image fil
 2. PyTorch runs Real-ESRGAN on each frame (4x), then resizes to 1080 lines (or the resolution you pick) on the GPU.
 3. ffmpeg encodes the result (HEVC or AV1, in software or on your GPU) and copies the audio and subtitle tracks from the source.
 
+The same `convert.py` command works on Windows, macOS and Linux, and there's an optional point-and-click [GUI](#gui-optional) on top of it.
+
 You can swap in a different upscaling model (see [Using your own model](#using-your-own-model)) and pick a hardware encoder for NVIDIA, Intel, AMD or Apple (see [Encoders](#encoders)).
 
 The original file is never modified.
@@ -16,16 +18,18 @@ The original file is never modified.
 
 | File | What it does |
 | --- | --- |
+| `convert.py` | The recommended way to run it, on any platform. Detects black bars per file, uses tuned "natural detail" settings, and adds an AAC stereo track next to the original audio. Does one file or a whole folder. |
+| `gui.py` | Optional browser-based GUI on top of `convert.py` (needs `pip install gradio`). |
 | `esrgan_upscale.py` | The upscaler. Runs on NVIDIA (CUDA), Apple Silicon (MPS) or CPU with only PyTorch and numpy (plus spandrel if you use your own model). Picks the output resolution, model and encoder. |
-| `convert.ps1` | Recommended Windows wrapper. Detects black bars per file, uses tuned "natural detail" settings, and adds an AAC stereo track next to the original audio. |
+| `convert.ps1` | Windows shortcut for `convert.py` with PowerShell-style options. Uses the venv at `$HOME\sd2hd-venv` automatically. |
 | `run_episode.ps1` | Older Windows wrapper with a fixed crop and deinterlacing modes for true interlaced sources. Takes the same `-Resolution`, `-Encoder` and `-Model` options. |
 
 ## Requirements
 
 - **ffmpeg and ffprobe** on your PATH. For GPU encoding, a build that includes the hardware encoders (the gyan.dev Windows builds and Homebrew's ffmpeg do).
-- **Python 3.10 or newer** with **PyTorch** and **numpy**. **spandrel** is optional, only for [your own models](#using-your-own-model).
+- **Python 3.10 or newer** with **PyTorch** and **numpy**. **spandrel** is optional, only for [your own models](#using-your-own-model), and **gradio** only for the [GUI](#gui-optional).
 - **A GPU is strongly recommended.** An NVIDIA card with a CUDA build of PyTorch is the main target. Apple Silicon works through MPS. CPU works but is very slow.
-- **Disk space** for the output: a half-hour episode came out around 850 MB at `convert.ps1`'s defaults (1080p, libx265). 4K files are roughly three times that.
+- **Disk space** for the output: a half-hour episode came out around 850 MB at `convert.py`'s defaults (1080p, libx265). 4K files are roughly three times that.
 
 ## Setup (Windows, NVIDIA)
 
@@ -39,7 +43,7 @@ pip install numpy
 python -c "import torch; print(torch.cuda.get_device_name(0))"   # should print your GPU
 ```
 
-The plain `pip install torch` wheel is CPU-only on Windows, so use the CUDA index URL above. RTX 50-series (Blackwell) cards need a CUDA 12.8 or newer build. `convert.ps1` expects the venv at `$HOME\sd2hd-venv`.
+The plain `pip install torch` wheel is CPU-only on Windows, so use the CUDA index URL above. RTX 50-series (Blackwell) cards need a CUDA 12.8 or newer build. `convert.ps1` uses the venv at `$HOME\sd2hd-venv` if it exists, else the `python` on your PATH.
 
 Then download the two model files and put them next to the scripts:
 
@@ -54,48 +58,69 @@ python3 -m venv ~/sd2hd-venv && source ~/sd2hd-venv/bin/activate
 pip install torch numpy          # on Linux with NVIDIA, use the CUDA index URL from pytorch.org
 ```
 
-Download the same two model files next to `esrgan_upscale.py`, then use the Python script directly (see below).
+Download the same two model files next to `convert.py` and `esrgan_upscale.py`, then run `convert.py` (see [Usage](#usage)).
 
 Optional, only for [your own models](#using-your-own-model): `pip install spandrel`. On Windows with a CUDA build of PyTorch, add `--extra-index-url https://download.pytorch.org/whl/cu130` so pip keeps your CUDA PyTorch instead of swapping in the CPU-only build.
 
-## Usage (Windows)
+## Usage
 
-Always start with a test clip to check the look before committing to a full episode:
+Run `convert.py` with the Python that has PyTorch (your venv). Always start with a test clip to check the look before committing to a full episode:
 
-```powershell
+```bash
 # 10 second test clip from 15:00 into the episode
-powershell -ExecutionPolicy Bypass -File .\convert.ps1 "D:\TV\episode.mkv" -Test
+python convert.py "D:\TV\episode.mkv" --test          # Windows
+python convert.py ~/TV/episode.mkv --test             # macOS / Linux
 
 # Full episode
-powershell -ExecutionPolicy Bypass -File .\convert.ps1 "D:\TV\episode.mkv"
+python convert.py ~/TV/episode.mkv
 
 # Every .mkv in a folder
-powershell -ExecutionPolicy Bypass -File .\convert.ps1 "D:\TV\Season 2"
+python convert.py "~/TV/Season 2"
 
 # 4K, encoded on whatever GPU this machine has
-powershell -ExecutionPolicy Bypass -File .\convert.ps1 "D:\TV\episode.mkv" -Resolution 4K -Encoder auto
+python convert.py ~/TV/episode.mkv --resolution 4K --encoder auto
 
 # Your own model, AV1 on an NVIDIA RTX 40/50-series card
-powershell -ExecutionPolicy Bypass -File .\convert.ps1 "D:\TV\episode.mkv" -Model "C:\models\4x-SomeModel.safetensors" -Encoder av1_nvenc
+python convert.py ~/TV/episode.mkv --model ~/models/4x-SomeModel.safetensors --encoder av1_nvenc
 ```
 
-Output goes to an `Upscaled` folder next to the folder holding the scripts, named `<original>.AI-Upscale.mkv` (with `.TEST` for test clips, and the resolution, such as `.4K`, for anything other than 1080p). Pass `-OutDir` to put it somewhere else.
+On Windows, `convert.ps1` does the same thing with PowerShell-style options and finds the venv for you, so you don't have to activate it:
 
-`convert.ps1` options:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\convert.ps1 "D:\TV\episode.mkv" -Test
+powershell -ExecutionPolicy Bypass -File .\convert.ps1 "D:\TV\Season 2" -Resolution 4K -Encoder auto
+```
+
+Output goes to an `Upscaled` folder next to the folder holding the scripts, named `<original>.AI-Upscale.mkv` (with `.TEST` for test clips, and the resolution, such as `.4K`, for anything other than 1080p). Pass `--out-dir` (`-OutDir`) to put it somewhere else.
+
+Options (`convert.py` spelling first, `convert.ps1` spelling second):
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `-OutDir` | `..\Upscaled` | Where finished files go. |
-| `-Crf` | `20` | Quality. Lower is better quality and bigger files; 16 to 22 is the useful range. |
-| `-Resolution` | `1080` | Output height: `720`, `1080`, `1440` or `4K` (`2160`). Width follows the picture's shape. Files other than 1080p get the resolution in their name, such as `.4K.AI-Upscale.mkv`. |
-| `-Encoder` | `libx265` | Any choice from [Encoders](#encoders). `auto` uses your GPU's encoder if it has one. |
-| `-Model` | none | Path to [your own model](#using-your-own-model) instead of realesr-general. |
-| `-Grain` | `1` | Fine film grain added back after upscaling, which hides the waxy AI look. 0 turns it off; 2 to 4 is heavy. |
-| `-Test` | off | Encode only 10 seconds starting at 15:00. |
+| `--out-dir` / `-OutDir` | `../Upscaled` | Where finished files go. |
+| `--crf` / `-Crf` | `20` | Quality. Lower is better quality and bigger files; 16 to 22 is the useful range. |
+| `--resolution` / `-Resolution` | `1080` | Output height: `720`, `1080`, `1440` or `4K` (`2160`). Width follows the picture's shape. Files other than 1080p get the resolution in their name, such as `.4K.AI-Upscale.mkv`. |
+| `--encoder` / `-Encoder` | `libx265` | Any choice from [Encoders](#encoders). `auto` uses your GPU's encoder if it has one. |
+| `--model` / `-Model` | none | Path to [your own model](#using-your-own-model) instead of realesr-general. |
+| `--grain` / `-Grain` | `1` | Fine film grain added back after upscaling, which hides the waxy AI look. 0 turns it off; 2 to 4 is heavy. |
+| `--test` / `-Test` | off | Encode only 10 seconds starting at 15:00. |
+
+## GUI (optional)
+
+`gui.py` is a small point-and-click front end that runs `convert.py` for you. It opens a page in your browser where you paste or browse to a video or folder, pick the resolution, encoder, model, quality and grain, and watch a progress bar with the time left. The Stop button ends the run, including the upscaler and ffmpeg.
+
+```bash
+pip install gradio          # once, in the same venv as PyTorch
+python gui.py               # opens http://127.0.0.1:7860
+```
+
+On Windows with a CUDA build of PyTorch, add `--extra-index-url https://download.pytorch.org/whl/cu130` to the `pip install` so pip doesn't swap in the CPU-only PyTorch. The page only listens on your own computer, not on your network. Model files you drop next to the scripts show up in the Model list; you can also type the path to any other model there. "Test clip" is ticked by default, so untick it for the full run.
 
 `run_episode.ps1` is the older wrapper. It uses a fixed `-Crop` instead of detection, and its `-Mode` handles sources that aren't simply stretched SD: `fake-hd` (default, SD stretched into an HD frame with black bars), `film` (true 480i from film, inverse telecine) or `video` (true 480i video, bob deinterlace). It also takes `-Resolution`, `-Encoder`, `-Model`, and `-Start` / `-Duration` for test clips.
 
-## Usage (any platform, Python directly)
+## Advanced: running the upscaler directly
+
+`convert.py` picks the crop and settings for you. To control every step yourself, call `esrgan_upscale.py` directly:
 
 ```bash
 python esrgan_upscale.py in.mkv out.mkv \
@@ -130,9 +155,9 @@ To find the crop for your file, run `ffmpeg -ss 600 -i in.mkv -t 60 -vf cropdete
 
 ## Output resolution
 
-`-Resolution` (PowerShell) or `--height` (Python) sets the final height; the width follows the picture's shape, so a 4:3 show comes out 1440x1080 at 1080p and 2880x2160 at 4K.
+`--resolution` (`convert.py`, or `-Resolution` in PowerShell) or `--height` (`esrgan_upscale.py`) sets the final height; the width follows the picture's shape, so a 4:3 show comes out 1440x1080 at 1080p and 2880x2160 at 4K.
 
-- **4K** is close to what the default 4x model produces on its own: `convert.ps1` feeds it 720 lines, which come out at 2880 lines and are scaled down to 2160. It won't add detail beyond what the model invents, but it avoids your TV's own upscaler. In a test clip, 4K files were about 2.8 times the size of 1080p and libx265 took about 4 times as long, so a GPU encoder (`-Encoder auto`) makes more sense there: it ran over 10 times faster than libx265 at 4K, for a somewhat bigger file.
+- **4K** is close to what the default 4x model produces on its own: `convert.py` feeds it 720 lines, which come out at 2880 lines and are scaled down to 2160. It won't add detail beyond what the model invents, but it avoids your TV's own upscaler. In a test clip, 4K files were about 2.8 times the size of 1080p and libx265 took about 4 times as long, so a GPU encoder (`--encoder auto`) makes more sense there: it ran over 10 times faster than libx265 at 4K, for a somewhat bigger file.
 - **720p and 1440p** shrink the 4x result, which is cheap and looks clean.
 - **Custom models with a smaller scale cap the useful resolution.** A 2x model makes 1440 lines from a 720-line input, so asking for 4K stretches that the rest of the way with a plain resize. The script prints a note when that happens.
 
@@ -157,7 +182,7 @@ Pick one with `--encoder` (Python) or `-Encoder` (PowerShell). All of them write
 
 The hardware encoders need an ffmpeg build that includes them (the gyan.dev Windows builds and Homebrew's ffmpeg do) and a current GPU driver. `auto` checks each one with a tiny test encode, because ffmpeg lists encoders whether or not the hardware is present.
 
-`--crf` means roughly the same thing for each encoder: libx265 and libsvtav1 use it as their CRF, NVENC as `-cq`, Quick Sync as `-global_quality`, AMF as the QVBR quality level, and VideoToolbox as `-q:v` (converted to its 1 to 100 scale, higher is better). AV1 encoders get `crf + 4` on their 0 to 63 scale, which measured about the same quality as HEVC at `crf` in a noticeably smaller file. Only the NVIDIA and software encoders were tested; the Intel, AMD and Apple settings follow ffmpeg's documented options, so check a `-Test` clip first.
+`--crf` means roughly the same thing for each encoder: libx265 and libsvtav1 use it as their CRF, NVENC as `-cq`, Quick Sync as `-global_quality`, AMF as the QVBR quality level, and VideoToolbox as `-q:v` (converted to its 1 to 100 scale, higher is better). AV1 encoders get `crf + 4` on their 0 to 63 scale, which measured about the same quality as HEVC at `crf` in a noticeably smaller file. Only the NVIDIA and software encoders were tested; the Intel, AMD and Apple settings follow ffmpeg's documented options, so check a test clip first.
 
 ## Using your own model
 
@@ -173,7 +198,7 @@ Things to know:
 
 ## Speed
 
-On an RTX 5090 with `convert.ps1`'s defaults (960x720 upscaled to 1440x1080, libx265 `-preset slow`), a half-hour episode of about 50,000 frames ran at roughly 16 fps and took about 50 minutes, with libx265 as the bottleneck. `-Encoder auto` (`hevc_nvenc` on NVIDIA) moves encoding onto the GPU: a 10 second test clip ran at about 30 fps, at the cost of somewhat larger files. At 4K, libx265 is about 4 times slower than at 1080p, while `hevc_nvenc` stays fast (see [Output resolution](#output-resolution)). Custom transformer models are much slower than the default model. Slower GPUs will take proportionally longer, and CPU-only runs take many hours per episode.
+On an RTX 5090 with `convert.py`'s defaults (960x720 upscaled to 1440x1080, libx265 `-preset slow`), a half-hour episode of about 50,000 frames ran at roughly 16 fps and took about 50 minutes, with libx265 as the bottleneck. `--encoder auto` (`hevc_nvenc` on NVIDIA) moves encoding onto the GPU: a 10 second test clip ran at about 30 fps, at the cost of somewhat larger files. At 4K, libx265 is about 4 times slower than at 1080p, while `hevc_nvenc` stays fast (see [Output resolution](#output-resolution)). Custom transformer models are much slower than the default model. Slower GPUs will take proportionally longer, and CPU-only runs take many hours per episode.
 
 ## Credits
 
