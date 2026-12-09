@@ -1,11 +1,11 @@
-# SD to 1080p AI upscaler
+# SD to HD AI upscaler
 
-Upscales standard-definition video (DVD rips, old TV episodes, SD content stretched into an HD frame) to 1080p with [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN)'s `realesr-general-x4v3` model.
+Upscales standard-definition video (DVD rips, old TV episodes, SD content stretched into an HD frame) to 1080p (or 720p, 1440p or 4K) with [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN)'s `realesr-general-x4v3` model.
 
 Everything happens in one pass through ffmpeg pipes, with no temporary image files:
 
 1. ffmpeg decodes the source, crops off black bars and scales the picture back to its native SD size.
-2. PyTorch runs Real-ESRGAN on each frame (4x), then resizes to 1080 lines on the GPU.
+2. PyTorch runs Real-ESRGAN on each frame (4x), then resizes to 1080 lines (or the resolution you pick) on the GPU.
 3. ffmpeg encodes the result (HEVC or AV1, in software or on your GPU) and copies the audio and subtitle tracks from the source.
 
 You can swap in a different upscaling model (see [Using your own model](#using-your-own-model)) and pick a hardware encoder for NVIDIA, Intel, AMD or Apple (see [Encoders](#encoders)).
@@ -16,16 +16,16 @@ The original file is never modified.
 
 | File | What it does |
 | --- | --- |
-| `esrgan_upscale.py` | The upscaler. Runs on NVIDIA (CUDA), Apple Silicon (MPS) or CPU with only PyTorch and numpy. |
+| `esrgan_upscale.py` | The upscaler. Runs on NVIDIA (CUDA), Apple Silicon (MPS) or CPU with only PyTorch and numpy (plus spandrel if you use your own model). Picks the output resolution, model and encoder. |
 | `convert.ps1` | Recommended Windows wrapper. Detects black bars per file, uses tuned "natural detail" settings, and adds an AAC stereo track next to the original audio. |
-| `run_episode.ps1` | Older Windows wrapper with a fixed crop and deinterlacing modes for true interlaced sources. |
+| `run_episode.ps1` | Older Windows wrapper with a fixed crop and deinterlacing modes for true interlaced sources. Takes the same `-Resolution`, `-Encoder` and `-Model` options. |
 
 ## Requirements
 
-- **ffmpeg and ffprobe** on your PATH.
-- **Python 3.10 or newer** with **PyTorch** and **numpy**.
+- **ffmpeg and ffprobe** on your PATH. For GPU encoding, a build that includes the hardware encoders (the gyan.dev Windows builds and Homebrew's ffmpeg do).
+- **Python 3.10 or newer** with **PyTorch** and **numpy**. **spandrel** is optional, only for [your own models](#using-your-own-model).
 - **A GPU is strongly recommended.** An NVIDIA card with a CUDA build of PyTorch is the main target. Apple Silicon works through MPS. CPU works but is very slow.
-- **Disk space** for the output: a half-hour episode came out around 850 MB at `convert.ps1`'s defaults.
+- **Disk space** for the output: a half-hour episode came out around 850 MB at `convert.ps1`'s defaults (1080p, libx265). 4K files are roughly three times that.
 
 ## Setup (Windows, NVIDIA)
 
@@ -71,9 +71,15 @@ powershell -ExecutionPolicy Bypass -File .\convert.ps1 "D:\TV\episode.mkv"
 
 # Every .mkv in a folder
 powershell -ExecutionPolicy Bypass -File .\convert.ps1 "D:\TV\Season 2"
+
+# 4K, encoded on whatever GPU this machine has
+powershell -ExecutionPolicy Bypass -File .\convert.ps1 "D:\TV\episode.mkv" -Resolution 4K -Encoder auto
+
+# Your own model, AV1 on an NVIDIA RTX 40/50-series card
+powershell -ExecutionPolicy Bypass -File .\convert.ps1 "D:\TV\episode.mkv" -Model "C:\models\4x-SomeModel.safetensors" -Encoder av1_nvenc
 ```
 
-Output goes to an `Upscaled` folder next to the folder holding the scripts, named `<original>.AI-Upscale.mkv`. Pass `-OutDir` to put it somewhere else.
+Output goes to an `Upscaled` folder next to the folder holding the scripts, named `<original>.AI-Upscale.mkv` (with `.TEST` for test clips, and the resolution, such as `.4K`, for anything other than 1080p). Pass `-OutDir` to put it somewhere else.
 
 `convert.ps1` options:
 
@@ -81,12 +87,13 @@ Output goes to an `Upscaled` folder next to the folder holding the scripts, name
 | --- | --- | --- |
 | `-OutDir` | `..\Upscaled` | Where finished files go. |
 | `-Crf` | `20` | Quality. Lower is better quality and bigger files; 16 to 22 is the useful range. |
+| `-Resolution` | `1080` | Output height: `720`, `1080`, `1440` or `4K` (`2160`). Width follows the picture's shape. Files other than 1080p get the resolution in their name, such as `.4K.AI-Upscale.mkv`. |
 | `-Encoder` | `libx265` | Any choice from [Encoders](#encoders). `auto` uses your GPU's encoder if it has one. |
 | `-Model` | none | Path to [your own model](#using-your-own-model) instead of realesr-general. |
 | `-Grain` | `1` | Fine film grain added back after upscaling, which hides the waxy AI look. 0 turns it off; 2 to 4 is heavy. |
 | `-Test` | off | Encode only 10 seconds starting at 15:00. |
 
-`run_episode.ps1` is the older wrapper. It uses a fixed `-Crop` instead of detection, and its `-Mode` handles sources that aren't simply stretched SD: `fake-hd` (default, SD stretched into an HD frame with black bars), `film` (true 480i from film, inverse telecine) or `video` (true 480i video, bob deinterlace). It also takes `-Encoder`, `-Model`, and `-Start` / `-Duration` for test clips.
+`run_episode.ps1` is the older wrapper. It uses a fixed `-Crop` instead of detection, and its `-Mode` handles sources that aren't simply stretched SD: `fake-hd` (default, SD stretched into an HD frame with black bars), `film` (true 480i from film, inverse telecine) or `video` (true 480i video, bob deinterlace). It also takes `-Resolution`, `-Encoder`, `-Model`, and `-Start` / `-Duration` for test clips.
 
 ## Usage (any platform, Python directly)
 
@@ -96,6 +103,10 @@ python esrgan_upscale.py in.mkv out.mkv \
     --mux in.mkv --encoder libx265 --crf 20 \
     --denoise 0 --blend 0.25 --grain 1 \
     --ss 900 --t 10            # drop these two for the full file
+
+# Same, but 4K with your own model and the first working GPU encoder
+python esrgan_upscale.py in.mkv out.mkv --vf "..." --mux in.mkv \
+    --model 4x-SomeModel.safetensors --height 2160 --encoder auto
 ```
 
 To find the crop for your file, run `ffmpeg -ss 600 -i in.mkv -t 60 -vf cropdetect -f null -` and use the `crop=` value it settles on. Then scale to the native SD size (720x540 for 4:3, or 960x720 to keep a bit more detail).
@@ -111,11 +122,19 @@ To find the crop for your file, run `ffmpeg -ss 600 -i in.mkv -t 60 -vf cropdete
 | `--model` | none | Use [your own model](#using-your-own-model) instead of realesr-general. |
 | `--x265` | none | Extra x265 parameters, such as `no-sao=1:aq-strength=1.3`. |
 | `--mux` | none | Copy audio and subtitles from this file (usually the input). |
-| `--height` | `1080` | Output height. Width keeps the aspect ratio. |
+| `--height` | `1080` | Output height, such as 720, 1080, 1440 or 2160 for 4K. Width keeps the aspect ratio. |
 | `--ss`, `--t` | none | Start time and duration in seconds, for test clips. |
 | `--frames` | `0` | Stop after N frames, for testing. |
 | `--device` | `auto` | `cuda`, `mps` or `cpu`. |
 | `--models` | script folder | Folder containing the two realesr-general `.pth` files. |
+
+## Output resolution
+
+`-Resolution` (PowerShell) or `--height` (Python) sets the final height; the width follows the picture's shape, so a 4:3 show comes out 1440x1080 at 1080p and 2880x2160 at 4K.
+
+- **4K** is close to what the default 4x model produces on its own: `convert.ps1` feeds it 720 lines, which come out at 2880 lines and are scaled down to 2160. It won't add detail beyond what the model invents, but it avoids your TV's own upscaler. In a test clip, 4K files were about 2.8 times the size of 1080p and libx265 took about 4 times as long, so a GPU encoder (`-Encoder auto`) makes more sense there: it ran over 10 times faster than libx265 at 4K, for a somewhat bigger file.
+- **720p and 1440p** shrink the 4x result, which is cheap and looks clean.
+- **Custom models with a smaller scale cap the useful resolution.** A 2x model makes 1440 lines from a 720-line input, so asking for 4K stretches that the rest of the way with a plain resize. The script prints a note when that happens.
 
 ## Encoders
 
@@ -154,7 +173,7 @@ Things to know:
 
 ## Speed
 
-On an RTX 5090 with `convert.ps1`'s defaults (960x720 upscaled to 1440x1080, libx265 `-preset slow`), a half-hour episode of about 50,000 frames ran at roughly 16 fps and took about 50 minutes. `--encoder hevc_nvenc` (or `av1_nvenc`, `auto`) moves encoding onto the GPU and is faster, at the cost of somewhat larger files. Slower GPUs will take proportionally longer, and CPU-only runs take many hours per episode.
+On an RTX 5090 with `convert.ps1`'s defaults (960x720 upscaled to 1440x1080, libx265 `-preset slow`), a half-hour episode of about 50,000 frames ran at roughly 16 fps and took about 50 minutes, with libx265 as the bottleneck. `-Encoder auto` (`hevc_nvenc` on NVIDIA) moves encoding onto the GPU: a 10 second test clip ran at about 30 fps, at the cost of somewhat larger files. At 4K, libx265 is about 4 times slower than at 1080p, while `hevc_nvenc` stays fast (see [Output resolution](#output-resolution)). Custom transformer models are much slower than the default model. Slower GPUs will take proportionally longer, and CPU-only runs take many hours per episode.
 
 ## Credits
 
