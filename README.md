@@ -1,4 +1,4 @@
-# SD to 1080p AI upscaler
+# SD to HD AI upscaler
 
 Upscales standard-definition video (DVD rips, old TV episodes, SD content stretched into an HD frame) to 1080p (or 720p, 1440p or 4K) with [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN)'s `realesr-general-x4v3` model.
 
@@ -16,16 +16,16 @@ The original file is never modified.
 
 | File | What it does |
 | --- | --- |
-| `esrgan_upscale.py` | The upscaler. Runs on NVIDIA (CUDA), Apple Silicon (MPS) or CPU with only PyTorch and numpy. |
+| `esrgan_upscale.py` | The upscaler. Runs on NVIDIA (CUDA), Apple Silicon (MPS) or CPU with only PyTorch and numpy (plus spandrel if you use your own model). Picks the output resolution, model and encoder. |
 | `convert.ps1` | Recommended Windows wrapper. Detects black bars per file, uses tuned "natural detail" settings, and adds an AAC stereo track next to the original audio. |
-| `run_episode.ps1` | Older Windows wrapper with a fixed crop and deinterlacing modes for true interlaced sources. |
+| `run_episode.ps1` | Older Windows wrapper with a fixed crop and deinterlacing modes for true interlaced sources. Takes the same `-Resolution`, `-Encoder` and `-Model` options. |
 
 ## Requirements
 
-- **ffmpeg and ffprobe** on your PATH.
-- **Python 3.10 or newer** with **PyTorch** and **numpy**.
+- **ffmpeg and ffprobe** on your PATH. For GPU encoding, a build that includes the hardware encoders (the gyan.dev Windows builds and Homebrew's ffmpeg do).
+- **Python 3.10 or newer** with **PyTorch** and **numpy**. **spandrel** is optional, only for [your own models](#using-your-own-model).
 - **A GPU is strongly recommended.** An NVIDIA card with a CUDA build of PyTorch is the main target. Apple Silicon works through MPS. CPU works but is very slow.
-- **Disk space** for the output: a half-hour episode came out around 850 MB at `convert.ps1`'s defaults.
+- **Disk space** for the output: a half-hour episode came out around 850 MB at `convert.ps1`'s defaults (1080p, libx265). 4K files are roughly three times that.
 
 ## Setup (Windows, NVIDIA)
 
@@ -71,9 +71,15 @@ powershell -ExecutionPolicy Bypass -File .\convert.ps1 "D:\TV\episode.mkv"
 
 # Every .mkv in a folder
 powershell -ExecutionPolicy Bypass -File .\convert.ps1 "D:\TV\Season 2"
+
+# 4K, encoded on whatever GPU this machine has
+powershell -ExecutionPolicy Bypass -File .\convert.ps1 "D:\TV\episode.mkv" -Resolution 4K -Encoder auto
+
+# Your own model, AV1 on an NVIDIA RTX 40/50-series card
+powershell -ExecutionPolicy Bypass -File .\convert.ps1 "D:\TV\episode.mkv" -Model "C:\models\4x-SomeModel.safetensors" -Encoder av1_nvenc
 ```
 
-Output goes to an `Upscaled` folder next to the folder holding the scripts, named `<original>.AI-Upscale.mkv`. Pass `-OutDir` to put it somewhere else.
+Output goes to an `Upscaled` folder next to the folder holding the scripts, named `<original>.AI-Upscale.mkv` (with `.TEST` for test clips, and the resolution, such as `.4K`, for anything other than 1080p). Pass `-OutDir` to put it somewhere else.
 
 `convert.ps1` options:
 
@@ -97,6 +103,10 @@ python esrgan_upscale.py in.mkv out.mkv \
     --mux in.mkv --encoder libx265 --crf 20 \
     --denoise 0 --blend 0.25 --grain 1 \
     --ss 900 --t 10            # drop these two for the full file
+
+# Same, but 4K with your own model and the first working GPU encoder
+python esrgan_upscale.py in.mkv out.mkv --vf "..." --mux in.mkv \
+    --model 4x-SomeModel.safetensors --height 2160 --encoder auto
 ```
 
 To find the crop for your file, run `ffmpeg -ss 600 -i in.mkv -t 60 -vf cropdetect -f null -` and use the `crop=` value it settles on. Then scale to the native SD size (720x540 for 4:3, or 960x720 to keep a bit more detail).
@@ -163,7 +173,7 @@ Things to know:
 
 ## Speed
 
-On an RTX 5090 with `convert.ps1`'s defaults (960x720 upscaled to 1440x1080, libx265 `-preset slow`), a half-hour episode of about 50,000 frames ran at roughly 16 fps and took about 50 minutes. `--encoder hevc_nvenc` (or `av1_nvenc`, `auto`) moves encoding onto the GPU and is faster, at the cost of somewhat larger files. Slower GPUs will take proportionally longer, and CPU-only runs take many hours per episode.
+On an RTX 5090 with `convert.ps1`'s defaults (960x720 upscaled to 1440x1080, libx265 `-preset slow`), a half-hour episode of about 50,000 frames ran at roughly 16 fps and took about 50 minutes, with libx265 as the bottleneck. `-Encoder auto` (`hevc_nvenc` on NVIDIA) moves encoding onto the GPU: a 10 second test clip ran at about 30 fps, at the cost of somewhat larger files. At 4K, libx265 is about 4 times slower than at 1080p, while `hevc_nvenc` stays fast (see [Output resolution](#output-resolution)). Custom transformer models are much slower than the default model. Slower GPUs will take proportionally longer, and CPU-only runs take many hours per episode.
 
 ## Credits
 
