@@ -1,5 +1,5 @@
 <#
-  SD to 1080p on Windows / NVIDIA: crop + shrink to native SD, Real-ESRGAN, encode, in one pass.
+  SD to HD (1080p by default) on Windows / NVIDIA: crop + shrink to native SD, Real-ESRGAN, encode, in one pass.
 
   One-time setup (PowerShell):
     winget install Gyan.FFmpeg          # ffmpeg + ffprobe on PATH (reopen the terminal after)
@@ -21,6 +21,7 @@
         film (true 480i from film: inverse telecine), video (true 480i video: bob deinterlace).
   -Encoder libx265 (default, best quality per GB), hevc_nvenc (several times faster on the 5090),
            auto (first working GPU encoder, else libx265) or any other choice listed in the README.
+  -Resolution 720, 1080 (default), 1440 or 4K output height; width keeps the aspect ratio.
   -Model   path to any upscaling model spandrel can load, instead of realesr-general.
 #>
 param(
@@ -30,6 +31,7 @@ param(
   [string] $Crop = "1438:1036:242:22",
   [double] $Denoise = 0.5,
   [int] $Crf = 18,
+  [ValidateSet("720", "1080", "1440", "2160", "4K")] [string] $Resolution = "1080",
   [ValidateSet("auto", "auto-av1", "libx265", "libsvtav1", "hevc_nvenc", "av1_nvenc", "hevc_qsv", "av1_qsv", "hevc_amf", "av1_amf", "hevc_videotoolbox")] [string] $Encoder = "libx265",
   [string] $Model = "",
   [double] $Start = -1,
@@ -37,6 +39,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $Here = $PSScriptRoot
+$Height = if ($Resolution -eq "4K") { 2160 } else { [int]$Resolution }
 
 function Convert-One([string] $src, [string] $dst) {
   New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
@@ -52,7 +55,7 @@ function Convert-One([string] $src, [string] $dst) {
 
   # One pass: ffmpeg decode + prefilter -> Real-ESRGAN on the GPU -> encoder, audio/subs copied.
   Write-Host "$([IO.Path]::GetFileName($src)) -> $dst"
-  python "$Here\esrgan_upscale.py" $src $dst --vf $vf --mux $src --encoder $Encoder --crf $Crf `
+  python "$Here\esrgan_upscale.py" $src $dst --vf $vf --mux $src --encoder $Encoder --crf $Crf --height $Height `
     --denoise $Denoise --models $Here @extra
   if ($LASTEXITCODE) { throw "failed on $src" }
 }

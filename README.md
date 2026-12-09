@@ -1,11 +1,11 @@
 # SD to 1080p AI upscaler
 
-Upscales standard-definition video (DVD rips, old TV episodes, SD content stretched into an HD frame) to 1080p with [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN)'s `realesr-general-x4v3` model.
+Upscales standard-definition video (DVD rips, old TV episodes, SD content stretched into an HD frame) to 1080p (or 720p, 1440p or 4K) with [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN)'s `realesr-general-x4v3` model.
 
 Everything happens in one pass through ffmpeg pipes, with no temporary image files:
 
 1. ffmpeg decodes the source, crops off black bars and scales the picture back to its native SD size.
-2. PyTorch runs Real-ESRGAN on each frame (4x), then resizes to 1080 lines on the GPU.
+2. PyTorch runs Real-ESRGAN on each frame (4x), then resizes to 1080 lines (or the resolution you pick) on the GPU.
 3. ffmpeg encodes the result (HEVC or AV1, in software or on your GPU) and copies the audio and subtitle tracks from the source.
 
 You can swap in a different upscaling model (see [Using your own model](#using-your-own-model)) and pick a hardware encoder for NVIDIA, Intel, AMD or Apple (see [Encoders](#encoders)).
@@ -81,12 +81,13 @@ Output goes to an `Upscaled` folder next to the folder holding the scripts, name
 | --- | --- | --- |
 | `-OutDir` | `..\Upscaled` | Where finished files go. |
 | `-Crf` | `20` | Quality. Lower is better quality and bigger files; 16 to 22 is the useful range. |
+| `-Resolution` | `1080` | Output height: `720`, `1080`, `1440` or `4K` (`2160`). Width follows the picture's shape. Files other than 1080p get the resolution in their name, such as `.4K.AI-Upscale.mkv`. |
 | `-Encoder` | `libx265` | Any choice from [Encoders](#encoders). `auto` uses your GPU's encoder if it has one. |
 | `-Model` | none | Path to [your own model](#using-your-own-model) instead of realesr-general. |
 | `-Grain` | `1` | Fine film grain added back after upscaling, which hides the waxy AI look. 0 turns it off; 2 to 4 is heavy. |
 | `-Test` | off | Encode only 10 seconds starting at 15:00. |
 
-`run_episode.ps1` is the older wrapper. It uses a fixed `-Crop` instead of detection, and its `-Mode` handles sources that aren't simply stretched SD: `fake-hd` (default, SD stretched into an HD frame with black bars), `film` (true 480i from film, inverse telecine) or `video` (true 480i video, bob deinterlace). It also takes `-Encoder`, `-Model`, and `-Start` / `-Duration` for test clips.
+`run_episode.ps1` is the older wrapper. It uses a fixed `-Crop` instead of detection, and its `-Mode` handles sources that aren't simply stretched SD: `fake-hd` (default, SD stretched into an HD frame with black bars), `film` (true 480i from film, inverse telecine) or `video` (true 480i video, bob deinterlace). It also takes `-Resolution`, `-Encoder`, `-Model`, and `-Start` / `-Duration` for test clips.
 
 ## Usage (any platform, Python directly)
 
@@ -111,11 +112,19 @@ To find the crop for your file, run `ffmpeg -ss 600 -i in.mkv -t 60 -vf cropdete
 | `--model` | none | Use [your own model](#using-your-own-model) instead of realesr-general. |
 | `--x265` | none | Extra x265 parameters, such as `no-sao=1:aq-strength=1.3`. |
 | `--mux` | none | Copy audio and subtitles from this file (usually the input). |
-| `--height` | `1080` | Output height. Width keeps the aspect ratio. |
+| `--height` | `1080` | Output height, such as 720, 1080, 1440 or 2160 for 4K. Width keeps the aspect ratio. |
 | `--ss`, `--t` | none | Start time and duration in seconds, for test clips. |
 | `--frames` | `0` | Stop after N frames, for testing. |
 | `--device` | `auto` | `cuda`, `mps` or `cpu`. |
 | `--models` | script folder | Folder containing the two realesr-general `.pth` files. |
+
+## Output resolution
+
+`-Resolution` (PowerShell) or `--height` (Python) sets the final height; the width follows the picture's shape, so a 4:3 show comes out 1440x1080 at 1080p and 2880x2160 at 4K.
+
+- **4K** is close to what the default 4x model produces on its own: `convert.ps1` feeds it 720 lines, which come out at 2880 lines and are scaled down to 2160. It won't add detail beyond what the model invents, but it avoids your TV's own upscaler. In a test clip, 4K files were about 2.8 times the size of 1080p and libx265 took about 4 times as long, so a GPU encoder (`-Encoder auto`) makes more sense there: it ran over 10 times faster than libx265 at 4K, for a somewhat bigger file.
+- **720p and 1440p** shrink the 4x result, which is cheap and looks clean.
+- **Custom models with a smaller scale cap the useful resolution.** A 2x model makes 1440 lines from a 720-line input, so asking for 4K stretches that the rest of the way with a plain resize. The script prints a note when that happens.
 
 ## Encoders
 
