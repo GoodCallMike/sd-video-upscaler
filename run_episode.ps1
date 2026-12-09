@@ -19,7 +19,9 @@
 
   -Mode fake-hd (default, SD already stretched to HD with black bars, like the sample),
         film (true 480i from film: inverse telecine), video (true 480i video: bob deinterlace).
-  -Encoder libx265 (default, best quality per GB) or hevc_nvenc (several times faster on the 5090).
+  -Encoder libx265 (default, best quality per GB), hevc_nvenc (several times faster on the 5090),
+           auto (first working GPU encoder, else libx265) or any other choice listed in the README.
+  -Model   path to any upscaling model spandrel can load, instead of realesr-general.
 #>
 param(
   [Parameter(Mandatory)] [string] $In,
@@ -28,7 +30,8 @@ param(
   [string] $Crop = "1438:1036:242:22",
   [double] $Denoise = 0.5,
   [int] $Crf = 18,
-  [ValidateSet("libx265", "hevc_nvenc")] [string] $Encoder = "libx265",
+  [ValidateSet("auto", "auto-av1", "libx265", "libsvtav1", "hevc_nvenc", "av1_nvenc", "hevc_qsv", "av1_qsv", "hevc_amf", "av1_amf", "hevc_videotoolbox")] [string] $Encoder = "libx265",
+  [string] $Model = "",
   [double] $Start = -1,
   [double] $Duration = -1
 )
@@ -45,6 +48,7 @@ function Convert-One([string] $src, [string] $dst) {
   $extra = @()
   if ($Start -ge 0)    { $extra += @("--ss", $Start) }
   if ($Duration -gt 0) { $extra += @("--t", $Duration) }
+  if ($Model)          { $extra += @("--model", (Resolve-Path $Model).Path) }
 
   # One pass: ffmpeg decode + prefilter -> Real-ESRGAN on the GPU -> encoder, audio/subs copied.
   Write-Host "$([IO.Path]::GetFileName($src)) -> $dst"
